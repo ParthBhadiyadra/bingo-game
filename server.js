@@ -9,6 +9,10 @@ const server = http.createServer(app);
 const io = new Server(server);
 
 app.use(express.static(path.join(__dirname, 'public')));
+// QR library for invite links, generated in the browser so no outside service sees room codes
+app.get('/vendor/qrcode.js', (req, res) => {
+  res.sendFile(require.resolve('qrcode-generator'));
+});
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
@@ -19,9 +23,13 @@ app.get('*', (req, res) => {
 // public seat numbers (1..MAX_PLAYERS).
 const rooms = new Map();        // code -> room
 const playerRoom = new Map();   // pid  -> code
-const WIN_LINES = 3;
+const DEFAULT_SIZE = 5;
+const MIN_SIZE = 3;
+const MAX_SIZE = 10;
+const DEFAULT_WIN_LINES = 5;
 const MIN_PLAYERS = 2;
-const MAX_PLAYERS = 4;
+const MAX_PLAYERS = 6;
+const NAME_MAX = 16;
 const CODE_LEN = 6;
 const IDLE_TTL = 2 * 60 * 60 * 1000;  // purge rooms idle this long
 const RECONNECT_GRACE = 60 * 1000;    // seat held this long after disconnect
@@ -35,24 +43,39 @@ function genCode() {
   return code;
 }
 
+// A size x size card has size rows, size columns and 2 diagonals
+const maxLines = size => size * 2 + 2;
+const intInRange = (v, min, max, fallback) => (Number.isInteger(v) && v >= min && v <= max ? v : fallback);
+const cleanName = v => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim() : '');
+
+// Empty name falls back to "Player N"; duplicates get the seat number so players stay distinguishable
+function uniqueName(room, pid, seat, wanted) {
+  const base = cleanName(wanted) || `Player ${seat}`;
+  const taken = new Set(room.players.filter(p => p.pid !== pid).map(p => p.name.toLowerCase()));
+  let name = base;
+  for (let i = seat; taken.has(name.toLowerCase()); i++) name = `${base.slice(0, NAME_MAX - 3)} ${i}`;
+  return name;
+}
+
 function countLines(card, calledSet) {
   if (!card) return 0;
   if (card.flat().some(n => n === 0)) return 0;
   const m = card.map(row => row.map(n => calledSet.has(n)));
   let count = 0;
-  for (let r = 0; r < 5; r++) if (m[r].every(Boolean)) count++;
-  for (let c = 0; c < 5; c++) if (m.every(row => row[c])) count++;
-  if ([0, 1, 2, 3, 4].every(i => m[i][i])) count++;
-  if ([0, 1, 2, 3, 4].every(i => m[i][4 - i])) count++;
+  const size = card.length;
+  for (let r = 0; r < size; r++) if (m[r].every(Boolean)) count++;
+  for (let c = 0; c < size; c++) if (m.every(row => row[c])) count++;
+  if (m.every((row, i) => row[i])) count++;
+  if (m.every((row, i) => row[size - 1 - i])) count++;
   return count;
 }
 
-function validateCard(card) {
-  if (!Array.isArray(card) || card.length !== 5) return false;
-  if (card.some(row => !Array.isArray(row) || row.length !== 5)) return false;
+function validateCard(card, size) {
+  if (!Array.isArray(card) || card.length !== size) return false;
+  if (card.some(row => !Array.isArray(row) || row.length !== size)) return false;
   const nums = card.flat();
-  if (nums.some(n => !Number.isInteger(n) || n < 1 || n > 25)) return false;
-  if (new Set(nums).size !== 25) return false;
+  if (nums.some(n => !Number.isInteger(n) || n < 1 || n > size * size)) return false;
+  if (new Set(nums).size !== size * size) return false;
   return true;
 }
 
@@ -64,7 +87,7 @@ function getRoom(pid) {
 
 const pids = room => room.players.map(p => p.pid);
 const seatOf = (room, pid) => room.players.find(p => p.pid === pid)?.seat;
-const labelOf = (room, pid) => `Player ${seatOf(room, pid)}`;
+const labelOf = (room, pid) => room.players.find(p => p.pid === pid)?.name;
 
 function sendTo(room, pid, event, data) {
   const sid = room.sockets[pid];
@@ -102,13 +125,13 @@ function snapshot(room, pid) {
   const inGame = phase === 'playing' || phase === 'gameover';
   const lines = p => countLines(room.cards[p], room.called);
   const snap = {
-    inRoom: true, code: room.code, phase, solo: room.solo, winLines: WIN_LINES,
+    inRoom: true, code: room.code, phase, solo: room.solo, size: room.size, winLines: room.winLines,
     mySeat: seatOf(room, pid), isHost: room.hostId === pid,
-    minPlayers: MIN_PLAYERS, maxPlayers: MAX_PLAYERS,
+    minPlayers: MIN_PLAYERS, maxPlayers: MAX_PLAYERS, games: room.games,
     iSubmitted: !!room.ready[pid],
     players: room.players.map(p => ({
-      seat: p.seat, label: `Player ${p.seat}`, isHost: room.hostId === p.pid,
-      online: !!room.sockets[p.pid], ready: !!room.ready[p.pid], wantsRematch: !!room.playAgain[p.pid]
+      seat: p.seat, label: p.name, isHost: room.hostId === p.pid,
+      wins: p.wins || 0, online: !!room.sockets[p.pid], ready: !!room.ready[p.pid], wantsRematch: !!room.playAgain[p.pid]
     })),
     called: [...room.called],
     turnSeat: phase === 'playing' ? seatOf(room, room.turnPid) : null
@@ -118,14 +141,14 @@ function snapshot(room, pid) {
     snap.myLines = lines(pid);
     // Opponents: card numbers only where already called (layout stays secret until game over)
     snap.opps = room.players.filter(p => p.pid !== pid).map(p => ({
-      seat: p.seat, label: `Player ${p.seat}`, lines: lines(p.pid),
+      seat: p.seat, label: p.name, lines: lines(p.pid),
       grid: room.cards[p.pid].map(row => row.map(n => (room.called.has(n) ? n : -1)))
     }));
   }
   if (phase === 'gameover') {
     snap.winnerSeats = room.winners.map(w => seatOf(room, w)).filter(Boolean);
     snap.results = room.players.map(p => ({
-      seat: p.seat, label: `Player ${p.seat}`, card: room.cards[p.pid], lines: lines(p.pid)
+      seat: p.seat, label: p.name, card: room.cards[p.pid], lines: lines(p.pid)
     }));
   }
   return snap;
@@ -227,15 +250,17 @@ io.on('connection', socket => {
   }
 
   // ── CREATE ROOM (solo or multiplayer) ────────────────────────
-  socket.on('create_room', ({ solo } = {}) => {
+  socket.on('create_room', ({ solo, name, size, winLines } = {}) => {
     leaveCurrentRoom(pid);
     const code = genCode();
+    const boardSize = intInRange(size, MIN_SIZE, MAX_SIZE, DEFAULT_SIZE);
     const room = {
       code, solo: !!solo, hostId: pid,
-      players: [{ pid, seat: 1 }],
+      size: boardSize, winLines: intInRange(winLines, 1, maxLines(boardSize), DEFAULT_WIN_LINES),
+      players: [{ pid, seat: 1, name: cleanName(name) || 'Player 1' }],
       sockets: { [pid]: socket.id }, timers: {},
       cards: {}, ready: {}, called: new Set(), playAgain: {}, turnPid: null,
-      phase: solo ? 'setup' : 'waiting', winners: [],
+      phase: solo ? 'setup' : 'waiting', winners: [], games: 0,
       createdAt: Date.now(), lastActivity: Date.now()
     };
     rooms.set(code, room);
@@ -246,7 +271,7 @@ io.on('connection', socket => {
   });
 
   // ── JOIN ROOM ────────────────────────────────────────────────
-  socket.on('join_room', ({ code } = {}) => {
+  socket.on('join_room', ({ code, name } = {}) => {
     const upperCode = (typeof code === 'string' ? code : '').toUpperCase().trim();
     const room = rooms.get(upperCode);
     if (!room || room.solo) return socket.emit('error', { msg: 'Room not found. Check the code and try again.' });
@@ -258,13 +283,23 @@ io.on('connection', socket => {
 
     const used = new Set(room.players.map(p => p.seat));
     let seat = 1; while (used.has(seat)) seat++;
-    room.players.push({ pid, seat });
+    room.players.push({ pid, seat, name: uniqueName(room, pid, seat, name) });
     room.sockets[pid] = socket.id;
     playerRoom.set(pid, upperCode);
     touch(room);
     socket.join(upperCode);
     pushState(room);
     console.log(`[Room] ${pid.slice(0, 6)} joined ${upperCode} as seat ${seat}`);
+  });
+
+  // ── RENAME (only before the game starts) ─────────────────────
+  socket.on('set_name', ({ name } = {}) => {
+    const found = getRoom(pid);
+    if (!found || found.room.phase !== 'waiting') return;
+    const me = found.room.players.find(p => p.pid === pid);
+    me.name = uniqueName(found.room, pid, me.seat, name);
+    touch(found.room);
+    pushState(found.room);
   });
 
   // ── LEAVE ROOM ───────────────────────────────────────────────
@@ -292,7 +327,7 @@ io.on('connection', socket => {
     const { room } = found;
     if (room.phase !== 'setup') return socket.emit('error', { msg: 'Cannot submit card now.' });
     if (room.ready[pid]) return socket.emit('error', { msg: 'Card already submitted.' });
-    if (!validateCard(card)) return socket.emit('error', { msg: 'Invalid card. Use numbers 1–25, each once.' });
+    if (!validateCard(card, room.size)) return socket.emit('error', { msg: `Invalid card. Use numbers 1–${room.size ** 2}, each once.` });
     touch(room);
 
     room.cards[pid] = card;
@@ -308,12 +343,12 @@ io.on('connection', socket => {
     const { room } = found;
     if (room.phase !== 'playing') return socket.emit('error', { msg: 'Game is not in progress.' });
     if (room.turnPid !== pid) return socket.emit('error', { msg: "It's not your turn." });
-    if (!Number.isInteger(num) || num < 1 || num > 25) return socket.emit('error', { msg: 'Invalid number.' });
+    if (!Number.isInteger(num) || num < 1 || num > room.size ** 2) return socket.emit('error', { msg: 'Invalid number.' });
     if (room.called.has(num)) return socket.emit('error', { msg: 'Number already called.' });
     touch(room);
 
     room.called.add(num);
-    const winners = room.players.filter(p => countLines(room.cards[p.pid], room.called) >= WIN_LINES);
+    const winners = room.players.filter(p => countLines(room.cards[p.pid], room.called) >= room.winLines);
     if (!winners.length) advanceTurn(room);
 
     // Lightweight update for everyone (also shows the call itself)
@@ -332,6 +367,9 @@ io.on('connection', socket => {
     if (winners.length) {
       room.phase = 'gameover';
       room.winners = winners.map(w => w.pid);   // several winners = tie on the same number
+      // Scoreboard lives on the seat, so it carries over rematches and ends when the player leaves
+      room.games++;
+      for (const w of winners) w.wins = (w.wins || 0) + 1;
       pushState(room);
       console.log(`[Game] Room ${room.code} — winners: ${winners.map(w => w.seat).join(',')}`);
     }
@@ -374,5 +412,5 @@ io.on('connection', socket => {
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-  console.log(`\n✦ Bingo server → http://localhost:${PORT}  (win = ${WIN_LINES} lines, ${MIN_PLAYERS}-${MAX_PLAYERS} players or solo)\n`);
+  console.log(`\n✦ Bingo server → http://localhost:${PORT}  (${MIN_SIZE}-${MAX_SIZE} board, ${MIN_PLAYERS}-${MAX_PLAYERS} players or solo)\n`);
 });

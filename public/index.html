@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet"/>
 <script src="/socket.io/socket.io.js"></script>
+<script src="/vendor/qrcode.js"></script>
 <style>
 /* ═══ TOKENS ═══════════════════════════════════════════════════════ */
 :root{
@@ -18,7 +19,9 @@
   /* ball colours per BINGO column */
   --b0:#3b82ff; --b1:#ff4d5e; --b2:#ffd23d; --b3:#3ddc84; --b4:#b66bff;
   /* seat colours */
-  --s1:#ffc83d; --s2:#2de2e6; --s3:#ff3d81; --s4:#7dff4f;
+  --s1:#ffc83d; --s2:#2de2e6; --s3:#ff3d81; --s4:#7dff4f; --s5:#b66bff; --s6:#ff8a3d;
+  /* board columns and cell gap, set from the room's board size */
+  --n:5; --board-gap:6px;
   --font-d:'Bungee','Arial Black',sans-serif;
   --font-b:'Fredoka','Trebuchet MS',system-ui,sans-serif;
   --radius:22px;
@@ -145,17 +148,17 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
   content:'';position:absolute;top:9%;left:20%;width:26%;height:16%;border-radius:50%;
   background:rgba(255,255,255,.75);transform:rotate(-30deg);filter:blur(.5px);pointer-events:none;
 }
-.bg-letters{display:grid;grid-template-columns:repeat(5,1fr);gap:var(--gap,6px);margin-bottom:var(--gap,6px)}
+.bg-letters{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:var(--gap,var(--board-gap));margin-bottom:var(--gap,var(--board-gap))}
 .bg-letter{text-align:center;font-family:var(--font-d);font-size:clamp(.8rem,2.6vw,1.05rem);color:#fff;
   padding:5px 0 4px;border-radius:10px;box-shadow:0 3px 0 rgba(0,0,0,.35);text-shadow:0 2px 0 rgba(0,0,0,.25)}
-.bg-letter:nth-child(1){background:var(--b0)}.bg-letter:nth-child(2){background:var(--b1)}
-.bg-letter:nth-child(3){background:var(--b2);color:#4a3600;text-shadow:none}
-.bg-letter:nth-child(4){background:var(--b3)}.bg-letter:nth-child(5){background:var(--b4)}
-.bg-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:var(--gap,6px)}
+.bg-letter:nth-child(5n+1){background:var(--b0)}.bg-letter:nth-child(5n+2){background:var(--b1)}
+.bg-letter:nth-child(5n+3){background:var(--b2);color:#4a3600;text-shadow:none}
+.bg-letter:nth-child(5n+4){background:var(--b3)}.bg-letter:nth-child(5n){background:var(--b4)}
+.bg-grid{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:var(--gap,var(--board-gap));container-type:inline-size}
 
 /* card cells */
-.bc{display:flex;align-items:center;justify-content:center;aspect-ratio:1;border-radius:12px;
-  font-family:var(--font-d);font-size:clamp(.85rem,3.4vw,1.2rem);user-select:none;transition:transform .12s,background .15s;
+.bc{display:flex;align-items:center;justify-content:center;aspect-ratio:1;border-radius:min(12px,22%);min-width:0;
+  font-family:var(--font-d);font-size:min(1.2rem,calc(34cqw / var(--n)));user-select:none;transition:transform .12s,background .15s;
   border:2px solid transparent}
 .bc.empty{background:rgba(0,0,0,.28);border:2px dashed rgba(255,255,255,.14);color:rgba(255,255,255,.18)}
 .bc.filled{background:#fff6e0;color:#2b1a4d;box-shadow:0 4px 0 #c4b08a;cursor:pointer}
@@ -198,7 +201,42 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
 .rp-dot{width:10px;height:10px;border-radius:50%;background:#5b4a8f}
 .rp-dot.on{background:var(--lime);box-shadow:0 0 10px var(--lime)}
 .rp-badge{font-size:.62rem;font-weight:700;letter-spacing:.12em;color:#3a2000;background:var(--gold);border-radius:6px;padding:2px 7px}
-.seat1{--pc:var(--s1)}.seat2{--pc:var(--s2)}.seat3{--pc:var(--s3)}.seat4{--pc:var(--s4)}
+.seat1{--pc:var(--s1)}.seat2{--pc:var(--s2)}.seat3{--pc:var(--s3)}.seat4{--pc:var(--s4)}.seat5{--pc:var(--s5)}.seat6{--pc:var(--s6)}
+
+/* name + board settings */
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.input{width:100%;background:var(--deep);border:3px solid var(--rim);border-radius:12px;padding:9px 12px;
+  color:var(--ink);font-family:var(--font-b);font-size:1rem;font-weight:600;outline:none}
+.input:focus{border-color:var(--gold)}
+.input:focus-visible,select.input:focus-visible{outline:3px solid var(--cyan)}
+.settings{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.name-panel{margin-bottom:20px}
+.name-row{display:flex;gap:8px;margin-top:12px}
+
+/* ═══ INVITE & SCOREBOARD ══════════════════════════════════════════ */
+.invite-btns{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;margin:4px 0 10px}
+.qr-box{width:180px;margin:0 auto 8px;padding:8px;background:#fff;border-radius:14px;line-height:0}
+.qr-box svg{width:100%;height:auto}
+.scoreboard{max-width:460px;margin:0 auto 22px;text-align:left}
+.scoreboard h3{font-family:var(--font-d);font-weight:400;font-size:1rem;color:var(--gold);text-align:center;margin-bottom:10px}
+.scoreboard .rp-row{margin-top:8px}
+.scoreboard .rp-name{min-width:0;overflow-wrap:anywhere}
+.score{font-family:var(--font-d);color:var(--gold)}
+
+/* ═══ WIN CELEBRATION ══════════════════════════════════════════════ */
+.celebrate{position:fixed;inset:0;z-index:9990;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:18px;padding:20px;text-align:center;overflow:hidden;cursor:pointer;background:rgba(10,4,28,.82);animation:fadeIn .25s ease}
+.celebrate.out{opacity:0;transition:opacity .4s}
+.celebrate::before{content:'';position:absolute;left:50%;top:50%;width:220vmax;height:220vmax;margin:-110vmax 0 0 -110vmax;
+  background:repeating-conic-gradient(rgba(255,200,61,.16) 0 9deg,transparent 9deg 18deg);animation:spin 14s linear infinite}
+.celebrate.lost::before{display:none}
+.cel-letters{position:relative;display:flex;gap:clamp(6px,2vw,16px)}
+.cel-letters .logo-ball{width:clamp(52px,16vw,120px);font-size:clamp(1.6rem,7vw,3.6rem);
+  animation:drop .7s cubic-bezier(.34,1.56,.64,1) both,hop 1s ease-in-out infinite}
+.cel-title{position:relative;font-family:var(--font-d);font-size:clamp(1.6rem,7vw,3.2rem);color:var(--gold);
+  overflow-wrap:anywhere;animation:zoomIn .6s .55s cubic-bezier(.34,1.56,.64,1) both,glow 1.2s 1.2s infinite}
+.cel-hint{position:relative;color:var(--muted);font-size:.85rem;font-weight:600}
+.spark{position:absolute;width:9px;height:9px;border-radius:50%;pointer-events:none;animation:burst 1s ease-out forwards}
 
 /* ═══ SETUP ════════════════════════════════════════════════════════ */
 #scr-setup{align-items:center}
@@ -206,8 +244,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
 .setup-head{text-align:center;margin-bottom:18px}
 .setup-head h2{font-family:var(--font-d);font-weight:400;font-size:clamp(1.4rem,5vw,2rem);margin-bottom:4px}
 .setup-cols{display:grid;gap:16px}
-.chip-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:clamp(6px,2vw,10px)}
-.chip{font-size:clamp(.9rem,3.6vw,1.15rem);cursor:pointer;transition:transform .12s,opacity .15s}
+.chip-grid{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:min(var(--board-gap),2vw);container-type:inline-size}
+.chip{min-width:0;font-size:min(1.15rem,calc(34cqw / var(--n)));cursor:pointer;transition:transform .12s,opacity .15s}
 .chip:hover{transform:translateY(-3px) scale(1.06)}
 .chip.placed{opacity:.28;filter:saturate(.4)}
 .chip.placed:hover{opacity:.7}
@@ -260,7 +298,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
 .big-ball.pop{animation:ballPop .55s cubic-bezier(.34,1.56,.64,1)}
 .stage-info p{font-weight:500;font-size:.88rem;line-height:1.35;margin-top:3px;color:var(--muted)}
 
-.dc{--gap:6px;font-size:clamp(.9rem,3.8vw,1.15rem);transition:transform .12s,opacity .2s,filter .2s}
+.dc{min-width:0;font-size:min(1.15rem,calc(34cqw / var(--n)));transition:transform .12s,opacity .2s,filter .2s}
 .draw-grid{gap:clamp(6px,1.6vw,10px)}
 .dc.can{cursor:pointer}
 .dc.can:hover{transform:translateY(-4px) scale(1.1);box-shadow:0 8px 0 rgba(0,0,0,.35),0 0 18px var(--bc)}
@@ -288,7 +326,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
 .opp-card .opp-name::before{content:'';width:10px;height:10px;border-radius:50%;background:var(--pc)}
 .opp-card .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px}
 .opp-card .bg-letter{font-size:.62rem;padding:2px 0;border-radius:6px;box-shadow:0 2px 0 rgba(0,0,0,.3)}
-.opp-card .bc{font-size:.68rem;border-radius:7px}
+.opp-card .bc{font-size:min(.68rem,calc(44cqw / var(--n)));border-radius:min(7px,22%)}
 .opp-card .bc.normal-play,.opp-card .bc.called-opp{box-shadow:0 2px 0 #c4b08a}
 .opp-card .line-pip{width:18px;height:18px;font-size:.55rem}
 .opp-bingo{margin-top:8px;text-align:center;font-family:var(--font-d);color:var(--cyan);font-size:.95rem}
@@ -313,6 +351,12 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
 .go-card .bg-grid{--gap:5px}
 
 /* ═══ KEYFRAMES ════════════════════════════════════════════════════ */
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes drop{from{transform:translateY(-70vh) rotate(-200deg)}to{transform:none}}
+@keyframes hop{0%,100%{translate:0 0}50%{translate:0 -14px}}
+@keyframes zoomIn{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:none}}
+@keyframes burst{from{transform:translate(0,0);opacity:1}to{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}
 @keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 @keyframes popIn{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
 @keyframes bounce{0%,80%,100%{transform:translateY(0)}40%{transform:translateY(-12px)}}
@@ -342,7 +386,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
   .center-panel{max-width:none}
   .hdr-stats{width:100%;justify-content:space-between;margin-left:0;order:3}
   .brand{display:none}
-  .opps-list{grid-template-columns:repeat(2,1fr)}
+  .opps-list{grid-template-columns:repeat(2,minmax(0,1fr))}
   .go-cards{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
 }
 @media(max-width:380px){
@@ -365,14 +409,31 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
     <div class="logo-ball c0">B</div><div class="logo-ball c1">I</div><div class="logo-ball c2">N</div>
     <div class="logo-ball c3">G</div><div class="logo-ball c4">O</div>
   </div>
-  <p class="tagline"><b>2–4 players</b> or solo · first to complete <b>3 lines</b> wins</p>
+  <p class="tagline"><b>2–6 players</b> or solo · pick your <b>board size</b> and <b>lines to win</b></p>
 
   <div id="lobby-err" role="alert"></div>
+
+  <div class="panel name-panel">
+    <label class="field"><span class="t-label">Your name</span>
+      <input class="input" id="player-name" maxlength="16" placeholder="Enter your name" autocomplete="nickname"/></label>
+  </div>
 
   <div class="lobby-grid">
     <div class="panel marquee">
       <h3>🎮 Start a game</h3>
       <p class="dim" style="font-size:.9rem">Host a room for friends, or warm up on your own.</p>
+      <div class="settings">
+        <label class="field"><span class="t-label">Board size</span>
+          <select class="input" id="sel-size">
+            <option value="5" selected>5 × 5</option><option value="6">6 × 6</option>
+            <option value="7">7 × 7</option><option value="8">8 × 8</option>
+            <option value="custom">Custom…</option>
+          </select></label>
+        <label class="field"><span class="t-label">Lines to win</span>
+          <select class="input" id="sel-lines"></select></label>
+        <label class="field" id="custom-field" style="display:none;grid-column:1/-1"><span class="t-label">Custom size (3–10)</span>
+          <input class="input" id="custom-size" type="number" min="3" max="10" step="1" value="4"/></label>
+      </div>
       <div style="margin-top:auto;display:flex;flex-direction:column;gap:12px">
         <button class="btn btn-primary btn-block" id="btn-create">Create Room</button>
         <button class="btn btn-outline btn-block" id="btn-solo">Play Solo</button>
@@ -388,19 +449,29 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
     </div>
   </div>
 
-  <div class="how"><span>Host creates a room</span><span>Up to 3 friends join</span><span>Take turns calling numbers</span><span>Daub 3 lines to win</span></div>
+  <div class="how"><span>Host creates a room</span><span>Up to 5 friends join</span><span>Take turns calling numbers</span><span>Complete the lines to win</span></div>
 </div>
 </div>
 
 <!-- ═══ ROOM LOBBY (waiting for players) ════════════════════════════ -->
 <div id="scr-creating" class="screen center-screen">
 <div class="panel marquee room-card">
-  <span class="pill wait" style="margin-bottom:14px"><span class="pill-dot"></span><span id="room-pill-txt">1 / 4 players</span></span>
+  <span class="pill wait" style="margin-bottom:14px"><span class="pill-dot"></span><span id="room-pill-txt">1 / 6 players</span></span>
   <p class="t-label">Room code</p>
   <p id="display-code" class="code-display"></p>
-  <button class="btn btn-ghost btn-sm" id="btn-copy" style="margin:4px 0 10px">📋 Copy code</button>
+  <div class="invite-btns">
+    <button class="btn btn-ghost btn-sm" id="btn-copy">📋 Copy code</button>
+    <button class="btn btn-ghost btn-sm" id="btn-link">🔗 Copy invite link</button>
+  </div>
+  <div id="qr-box" class="qr-box"></div>
+  <p id="qr-note" class="dim" style="font-size:.8rem;margin-bottom:8px"></p>
   <p id="room-hint" class="dim" style="font-size:.9rem;margin:6px 0 16px;line-height:1.5"></p>
+  <p id="room-settings" class="t-label" style="margin-bottom:12px"></p>
   <div id="room-players" class="room-players"></div>
+  <div class="name-row">
+    <input class="input" id="room-name" maxlength="16" aria-label="Your name" placeholder="Your name"/>
+    <button class="btn btn-ghost btn-sm" id="btn-rename">Rename</button>
+  </div>
   <button class="btn btn-primary btn-block" id="btn-start" style="margin:20px 0 12px;display:none" disabled>Start Game</button>
   <button class="btn btn-ghost btn-sm" onclick="resetToLobby()">Leave Room</button>
 </div>
@@ -411,7 +482,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
 <div class="setup-wrap">
   <div class="setup-head">
     <h2>Build Your Card</h2>
-    <p class="dim" style="font-size:.9rem">Place all 25 numbers secretly — other players can't see your layout</p>
+    <p class="dim" style="font-size:.9rem"><span id="setup-sub"></span></p>
     <div id="setup-opp-status" style="margin-top:8px;font-size:.85rem"></div>
   </div>
   <div class="setup-cols">
@@ -419,7 +490,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
       <div class="bg-letters" id="setup-letters"></div>
       <div class="bg-grid" id="setup-grid"></div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 8px">
-        <span id="placed-txt" class="dim" style="font-size:.88rem;font-weight:600">0 / 25 placed</span>
+        <span id="placed-txt" class="dim" style="font-size:.88rem;font-weight:600"></span>
         <div style="display:flex;gap:8px">
           <button class="btn btn-outline btn-sm" onclick="autoFill()">🎲 Auto Fill</button>
           <button class="btn btn-ghost btn-sm" onclick="clearCard()">Clear</button>
@@ -432,7 +503,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
       <div class="chip-grid" id="chip-palette"></div>
     </div>
     <button class="btn btn-primary btn-block" id="btn-ready" style="font-size:1.05rem;padding:15px" disabled onclick="submitCard()">
-      Place all 25 numbers first…
     </button>
   </div>
 </div>
@@ -479,8 +549,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
       <div class="bg-grid draw-grid" id="draw-grid"></div>
       <div class="stat-row">
         <span>Called <strong id="stat-called">0</strong></span>
-        <span class="win">Win <strong>3 lines</strong></span>
-        <span>Left <strong id="stat-left">25</strong></span>
+        <span class="win">Win <strong id="stat-win"></strong></span>
+        <span>Left <strong id="stat-left"></strong></span>
       </div>
       <div class="prog-track" style="margin-top:10px"><div class="prog-fill" id="play-prog" style="width:0%"></div></div>
     </div>
@@ -501,6 +571,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
   <p id="go-sub"></p>
   <p id="go-stat"></p>
   <div id="rematch-bar" class="rematch-bar"></div>
+  <div id="scoreboard" class="panel scoreboard"></div>
   <div class="go-actions">
     <button id="btn-play-again" class="btn btn-primary" style="padding:14px 34px" onclick="requestPlayAgain()">🔄 Play Again</button>
     <button class="btn btn-ghost" onclick="resetToLobby()">Leave Game</button>
@@ -511,7 +582,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--cyan);outline-o
 
 <script>
 const LETTERS = ['B','I','N','G','O'];
-const WIN_LINES = 3;
+const DEFAULT_WIN_LINES = 5, MIN_SIZE = 3, MAX_SIZE = 10;
 
 // Persistent player id (per tab) so a refresh / network drop resumes the same seat
 function getPid(){
@@ -530,14 +601,22 @@ const socket = io({ auth: { pid: PID } });
 /* ── State ─────────────────────────────────────────────────────── */
 function freshState(){
   return {
-    mySeat: null, solo: false, myCard: mk5x5(), opps: [],
+    mySeat: null, solo: false, size: 5, winLines: DEFAULT_WIN_LINES, myCard: mkCard(5), opps: [],
     placed: new Set(), called: new Set(),
     lastNum: null, myLines: 0, turnSeat: null, players: [], phase: 'lobby'
   };
 }
 let S = freshState();
 
-function mk5x5(){ return Array.from({length:5},()=>Array(5).fill(0)); }
+function mkCard(n){ return Array.from({length:n},()=>Array(n).fill(0)); }
+function ballClass(n){ return 'c'+(Math.floor((n-1)/S.size)%5); }
+function nameOf(seat){ return S.players.find(p=>p.seat===seat)?.label || 'Player '+seat; }
+function applyBoard(size, winLines){
+  S.size = size; S.winLines = winLines;
+  const st = document.documentElement.style;
+  st.setProperty('--n', size);
+  st.setProperty('--board-gap', size>=8 ? '4px' : '6px');
+}
 
 /* ── Screen routing ────────────────────────────────────────────── */
 function show(id){
@@ -557,12 +636,15 @@ function toast(msg, type='ok', dur=3200){
 }
 
 /* ── Bingo logic ───────────────────────────────────────────────── */
-function isWinCell(card, called, r, c){
-  if(!card || !called.has(card[r][c])) return false;
-  const m = card.map(row=>row.map(n=>called.has(n)));
-  return m[r].every(Boolean) || m.every(row=>row[c]) ||
-    (r===c&&[0,1,2,3,4].every(i=>m[i][i])) ||
-    (r+c===4&&[0,1,2,3,4].every(i=>m[i][4-i]));
+// Numbers that are part of any completed row, column or diagonal
+function winNumbers(card, called){
+  const lines = [
+    ...card,
+    ...card.map((_,c)=>card.map(row=>row[c])),
+    card.map((row,i)=>row[i]),
+    card.map((row,i)=>row[card.length-1-i])
+  ];
+  return new Set(lines.filter(l=>l.every(n=>called.has(n))).flat());
 }
 
 /* ── Confetti ──────────────────────────────────────────────────── */
@@ -578,14 +660,82 @@ function confetti(){
   }
 }
 
+/* ── Win celebration ───────────────────────────────────────────── */
+let _celTimers = [];
+function stopCelebration(){
+  _celTimers.forEach(clearTimeout); _celTimers = [];
+  document.querySelectorAll('.celebrate,.confetti-p').forEach(e=>e.remove());
+}
+function later(fn, ms){ _celTimers.push(setTimeout(fn, ms)); }
+function firework(box){
+  const cols = ['#ffc83d','#2de2e6','#ff3d81','#7dff4f','#b66bff','#fff'];
+  const x = 10+Math.random()*80, y = 10+Math.random()*60, col = cols[Math.floor(Math.random()*cols.length)];
+  for(let i=0;i<24;i++){
+    const s = document.createElement('div'), a = i/24*Math.PI*2, d = 70+Math.random()*80;
+    s.className = 'spark';
+    s.style.cssText = `left:${x}%;top:${y}%;background:${col};box-shadow:0 0 10px ${col};--dx:${Math.cos(a)*d}px;--dy:${Math.sin(a)*d}px`;
+    box.appendChild(s);
+    later(()=>s.remove(), 1100);
+  }
+}
+function celebrate(title, won){
+  stopCelebration();
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div');
+  box.className = 'celebrate'+(won?'':' lost');
+  box.innerHTML = `<div class="cel-letters">${LETTERS.map((l,i)=>`<div class="logo-ball c${i}" style="animation-delay:${i*.12}s,${.8+i*.12}s">${l}</div>`).join('')}</div>
+    <p class="cel-title">${esc(title)}</p><p class="cel-hint">Tap to see the cards</p>`;
+  box.onclick = stopCelebration;
+  document.body.appendChild(box);
+  if(won){
+    confetti();
+    for(let i=0;i<9;i++) later(()=>firework(box), 300+i*400);
+    later(confetti, 1600);
+  }
+  later(()=>box.classList.add('out'), won?4500:2600);
+  later(stopCelebration, won?5000:3100);
+}
+
 /* ── Render helpers ────────────────────────────────────────────── */
-function lettersHTML(){ return LETTERS.map(l=>`<div class="bg-letter">${l}</div>`).join(''); }
+// BINGO header only fits a 5-wide board; other sizes get coloured column stars
+function lettersHTML(){ return Array.from({length:S.size},(_,i)=>`<div class="bg-letter">${S.size===5?LETTERS[i]:'★'}</div>`).join(''); }
 function renderLetters(id){ document.getElementById(id).innerHTML = lettersHTML(); }
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
+/* ── Invite link + QR ──────────────────────────────────────────── */
+function inviteLink(code){ return `${location.origin}/?room=${code}`; }
+function renderInvite(code){
+  const box = document.getElementById('qr-box');
+  const local = ['localhost','127.0.0.1','[::1]'].includes(location.hostname);
+  if(window.qrcode){
+    const qr = qrcode(0,'M');
+    qr.addData(inviteLink(code)); qr.make();
+    box.innerHTML = qr.createSvgTag({ cellSize:4, margin:0, scalable:true });
+  } else box.style.display='none';
+  document.getElementById('qr-note').textContent = local
+    ? 'To scan from a phone, open this page using your computer\'s network IP instead of localhost.'
+    : 'Scan to join';
+}
+
+/* ── Scoreboard ────────────────────────────────────────────────── */
+function renderScoreboard(st){
+  const el = document.getElementById('scoreboard');
+  el.style.display = st.solo ? 'none' : '';
+  if(st.solo) return;
+  const ranked = [...st.players].sort((a,b)=>b.wins-a.wins || a.seat-b.seat);
+  el.innerHTML = `<h3>🏅 Scoreboard · ${st.games} game${st.games!==1?'s':''}</h3>` + ranked.map(p=>
+    `<div class="rp-row seat${p.seat}"><span class="rp-av">${p.seat}</span>
+      <span class="rp-name">${esc(p.label)}${p.seat===st.mySeat?' <em>(you)</em>':''}</span>
+      <span class="score">${p.wins} win${p.wins!==1?'s':''}</span></div>`).join('');
+}
+
 /* ── Room lobby (waiting for players) ──────────────────────────── */
 function renderRoomLobby(st){
+  document.getElementById('room-settings').textContent = `${st.size} × ${st.size} board · ${st.winLines} line${st.winLines!==1?'s':''} to win`;
+  const nameBox = document.getElementById('room-name');
+  if(document.activeElement !== nameBox) nameBox.value = st.players.find(p=>p.seat===st.mySeat).label;
   document.getElementById('display-code').textContent = st.code;
+  renderInvite(st.code);
   const n = st.players.length;
   document.getElementById('room-pill-txt').textContent = `${n} / ${st.maxPlayers} players`;
   document.getElementById('room-players').innerHTML = st.players.map(p=>
@@ -598,7 +748,7 @@ function renderRoomLobby(st){
     btn.style.display='block';
     btn.disabled = n < st.minPlayers;
     btn.textContent = n < st.minPlayers ? `Need ${st.minPlayers - n} more player${st.minPlayers-n>1?'s':''}…` : `Start Game (${n} players)`;
-    hint.innerHTML = 'Share this code so friends can join<br/>(2–4 players)';
+    hint.innerHTML = 'Share this code so friends can join<br/>(2–6 players)';
   } else {
     btn.style.display='none';
     hint.innerHTML = 'Waiting for the host to start the game…';
@@ -616,24 +766,25 @@ function renderSetup(){
     if(n) d.onclick = ()=>removeNum(n);
     g.appendChild(d);
   });
-  const pct = (S.placed.size/25)*100;
+  const total = S.size**2;
+  const pct = (S.placed.size/total)*100;
   document.getElementById('setup-prog').style.width = pct+'%';
-  document.getElementById('placed-txt').textContent = `${S.placed.size} / 25 placed`;
+  document.getElementById('placed-txt').textContent = `${S.placed.size} / ${total} placed`;
   const btn = document.getElementById('btn-ready');
-  if(S.placed.size===25){
+  if(S.placed.size===total){
     btn.disabled=false; btn.textContent='✓  Ready to Play!';
   } else {
     btn.disabled=true;
-    btn.textContent=`Place ${25-S.placed.size} more number${25-S.placed.size!==1?'s':''}…`;
+    btn.textContent=`Place ${total-S.placed.size} more number${total-S.placed.size!==1?'s':''}…`;
   }
 }
 
 function renderChips(){
   const g = document.getElementById('chip-palette');
   g.innerHTML = '';
-  for(let n=1;n<=25;n++){
+  for(let n=1;n<=S.size**2;n++){
     const d = document.createElement('div');
-    d.className = 'chip c'+Math.floor((n-1)/5)+(S.placed.has(n)?' placed':'');
+    d.className = 'chip '+ballClass(n)+(S.placed.has(n)?' placed':'');
     d.textContent = n; d.onclick = ()=>toggleChip(n);
     g.appendChild(d);
   }
@@ -649,10 +800,10 @@ function renderSetupStatus(st){
 /* ── Playing renders ───────────────────────────────────────────── */
 function fillPlayGrid(g, card, mine){
   g.innerHTML = '';
-  card.flat().forEach((n,i)=>{
-    const r=Math.floor(i/5), c=i%5;
+  const winning = winNumbers(card, S.called);
+  card.flat().forEach(n=>{
     const called = S.called.has(n);
-    const win = called && isWinCell(card, S.called, r, c);
+    const win = winning.has(n);
     const d = document.createElement('div');
     if(win) d.className='bc win-cell';
     else if(called) d.className='bc '+(mine?'called-me':'called-opp');
@@ -665,7 +816,13 @@ function fillPlayGrid(g, card, mine){
 
 function fillLinePips(t, lines, isMe){
   t.innerHTML = '';
-  for(let i=1;i<=WIN_LINES;i++){
+  // Too many lines for one pip each: show a single counter
+  if(S.winLines>6){
+    const done = lines>=S.winLines;
+    t.innerHTML = `<div class="line-pip${done?(isMe?' done':' done-opp'):''}" style="width:auto;padding:0 8px;border-radius:99px">${lines}/${S.winLines}</div>`;
+    return;
+  }
+  for(let i=1;i<=S.winLines;i++){
     const d=document.createElement('div');
     d.className='line-pip'+(lines>=i?(isMe?' done':' done-opp'):'');
     d.textContent=i; t.appendChild(d);
@@ -683,7 +840,7 @@ function renderOpps(){
     wrap.className = 'opp-card seat'+o.seat;
     wrap.innerHTML = `<div class="head"><p class="opp-name">${esc(o.label)}</p><div class="line-tracker"></div></div>
       <div class="bg-letters">${lettersHTML()}</div><div class="bg-grid"></div>
-      <div class="opp-bingo" style="display:${o.lines>=WIN_LINES?'block':'none'}">BINGO!</div>`;
+      <div class="opp-bingo" style="display:${o.lines>=S.winLines?'block':'none'}">BINGO!</div>`;
     fillLinePips(wrap.querySelector('.line-tracker'), o.lines, false);
     fillPlayGrid(wrap.querySelector('.bg-grid'), o.grid, false);
     list.appendChild(wrap);
@@ -694,10 +851,10 @@ function renderDrawBoard(){
   const myTurn = S.turnSeat === S.mySeat;
   const g = document.getElementById('draw-grid');
   g.innerHTML = '';
-  for(let n=1;n<=25;n++){
+  for(let n=1;n<=S.size**2;n++){
     const d=document.createElement('div');
     const drawn = S.called.has(n);
-    d.className='dc c'+Math.floor((n-1)/5)+(drawn?' drawn':'')+(n===S.lastNum?' last':'');
+    d.className='dc '+ballClass(n)+(drawn?' drawn':'')+(n===S.lastNum?' last':'');
     d.textContent=n;
     if(!drawn){
       if(myTurn || S.solo){ d.classList.add('can'); d.onclick=()=>callNum(n); }
@@ -705,11 +862,12 @@ function renderDrawBoard(){
     }
     g.appendChild(d);
   }
-  const c=S.called.size;
-  document.getElementById('hdr-called').textContent=`${c} / 25 drawn`;
+  const c=S.called.size, total=S.size**2;
+  document.getElementById('stat-win').textContent=`${S.winLines} line${S.winLines!==1?'s':''}`;
+  document.getElementById('hdr-called').textContent=`${c} / ${total} drawn`;
   document.getElementById('stat-called').textContent=c;
-  document.getElementById('stat-left').textContent=25-c;
-  document.getElementById('play-prog').style.width=(c/25*100)+'%';
+  document.getElementById('stat-left').textContent=total-c;
+  document.getElementById('play-prog').style.width=(c/total*100)+'%';
   document.getElementById('hdr-last').textContent=S.lastNum?`Last: ${S.lastNum}`:'';
   const hint = document.getElementById('draw-hint');
   const banner = document.getElementById('turn-banner');
@@ -722,12 +880,12 @@ function renderDrawBoard(){
   } else {
     hint.textContent = 'Balls unlock when it is your turn.';
     banner.className='turn-banner seat'+S.turnSeat;
-    banner.innerHTML=`<span class="pdot" style="--pc:var(--s${S.turnSeat||1})"></span>Player ${S.turnSeat}'s turn`;
+    banner.innerHTML=`<span class="pdot" style="--pc:var(--s${S.turnSeat||1})"></span>${esc(nameOf(S.turnSeat))}'s turn`;
   }
   const lb = document.getElementById('last-ball');
   if(S.lastNum){
     lb.textContent = S.lastNum;
-    lb.className = 'big-ball c'+Math.floor((S.lastNum-1)/5);
+    lb.className = 'big-ball '+ballClass(S.lastNum);
     if(S._shownBall !== S.lastNum){ void lb.offsetWidth; lb.classList.add('pop'); S._shownBall = S.lastNum; }
   } else { lb.textContent='?'; lb.className='big-ball'; S._shownBall = null; }
 }
@@ -739,10 +897,12 @@ function renderHud(){
   hud.innerHTML = seats.map(p=>{
     const info = (S.players||[]).find(x=>x.seat===p.seat);
     const off = info && !info.online;
-    const stars = Array.from({length:WIN_LINES},(_,i)=> i<p.lines?'<b>★</b>':'★').join('');
+    const stars = S.winLines>6 ? `<b>★</b> ${p.lines}/${S.winLines}`
+      : Array.from({length:S.winLines},(_,i)=> i<p.lines?'<b>★</b>':'★').join('');
     const turn = !S.solo && p.seat===S.turnSeat;
+    const wins = !S.solo && info && info.wins ? `<span class="score">🏆${info.wins}</span>` : '';
     return `<div class="hud-p seat${p.seat}${turn?' turn':''}${off?' off':''}">
-      <span class="av">${p.seat}</span><span>${esc(p.label)}</span><span class="stars">${stars}</span></div>`;
+      <span class="av">${p.seat}</span><span>${esc(p.label)}</span><span class="stars">${stars}</span>${wins}</div>`;
   }).join('');
 }
 
@@ -752,7 +912,7 @@ function renderPlaying(){
   renderOpps();
   renderDrawBoard();
   renderHud();
-  document.getElementById('my-bingo-msg').style.display=(S.myLines>=WIN_LINES)?'block':'none';
+  document.getElementById('my-bingo-msg').style.display=(S.myLines>=S.winLines)?'block':'none';
 }
 
 /* ── Game Over render ──────────────────────────────────────────── */
@@ -761,7 +921,7 @@ function renderGameOver(st){
   const winners = st.winnerSeats;
   const iWon = winners.includes(st.mySeat);
   const tie = winners.length > 1;
-  const names = winners.map(w=>`Player ${w}`).join(' & ');
+  const names = winners.map(nameOf).join(' & ');
 
   document.getElementById('go-icon').textContent = tie&&iWon?'🤝':iWon?'🏆':'😔';
   const t = document.getElementById('go-title');
@@ -771,13 +931,13 @@ function renderGameOver(st){
   const mine = st.results.find(r=>r.seat===st.mySeat);
   let sub;
   if(st.solo) sub = `🎉 You completed ${mine.lines} lines in ${st.called.length} calls!`;
-  else if(tie&&iWon) sub = `Tied with ${winners.filter(w=>w!==st.mySeat).map(w=>`Player ${w}`).join(' & ')} — same number completed ${WIN_LINES}+ lines`;
+  else if(tie&&iWon) sub = `Tied with ${winners.filter(w=>w!==st.mySeat).map(nameOf).join(' & ')} — same number completed ${S.winLines}+ lines`;
   else if(iWon) sub = `🎉 You completed ${mine.lines} lines first!`;
-  else sub = `${names} completed ${WIN_LINES}+ lines first`;
+  else sub = `${names} completed ${S.winLines}+ lines first`;
   const subEl = document.getElementById('go-sub');
   subEl.textContent = sub;
   subEl.style.color = iWon?'#fff':'var(--muted)';
-  document.getElementById('go-stat').textContent = `${st.called.length} of 25 numbers were called`;
+  document.getElementById('go-stat').textContent = `${st.called.length} of ${S.size**2} numbers were called`;
 
   // Final cards for every player
   const box = document.getElementById('go-cards');
@@ -791,27 +951,29 @@ function renderGameOver(st){
     el.innerHTML = `<p class="ttl">${me?'Your Card':esc(r.label)}${w?' 🏆':''} · ${r.lines} line${r.lines!==1?'s':''}</p>
       <div class="bg-letters">${lettersHTML()}</div><div class="bg-grid"></div>`;
     const g = el.querySelector('.bg-grid');
+    const winning = winNumbers(r.card, calledSet);
     r.card.flat().forEach((n,i)=>{
-      const rr=Math.floor(i/5), c=i%5;
       const isCalled=calledSet.has(n);
-      const win=isCalled&&isWinCell(r.card,calledSet,rr,c);
+      const win=winning.has(n);
       const d=document.createElement('div');
       if(win) d.className='bc win-cell';
       else if(isCalled) d.className='bc '+(me?'called-me':'called-opp');
       else d.className='bc normal-play';
       d.textContent=n;
+      if(win) d.style.animationDelay = ((Math.floor(i/S.size)+i%S.size)*.09)+'s'; // diagonal wave
       g.appendChild(d);
     });
     box.appendChild(el);
   });
 
-  if(iWon) confetti();
   show('gameover');
+  celebrate(iWon ? (tie ? "It's a tie!" : st.solo ? 'You did it!' : 'You win!') : `${names} wins!`, iWon);
   updateRematch(st);
 }
 
 /* ── Rematch ───────────────────────────────────────────────────── */
 function updateRematch(st){
+  renderScoreboard(st);
   const me = st.players.find(p=>p.seat===st.mySeat);
   const btn = document.getElementById('btn-play-again');
   const bar = document.getElementById('rematch-bar');
@@ -823,7 +985,7 @@ function updateRematch(st){
   btn.disabled=true; btn.textContent='Waiting for others…';
   bar.style.display='flex';
   bar.innerHTML = st.players.map(p=>
-    `<div class="rematch-avatar seat${p.seat} ${p.wantsRematch?'ready':''}" title="${esc(p.label)}">${p.seat===st.mySeat?'You':'P'+p.seat} ${p.wantsRematch?'✓':'⏳'}</div>`).join('');
+    `<div class="rematch-avatar seat${p.seat} ${p.wantsRematch?'ready':''}" title="${esc(p.label)}">${p.seat===st.mySeat?'You':esc(p.label)} ${p.wantsRematch?'✓':'⏳'}</div>`).join('');
 }
 function requestPlayAgain(){ socket.emit('play_again'); }
 
@@ -831,30 +993,32 @@ function requestPlayAgain(){ socket.emit('play_again'); }
 function toggleChip(n){
   if(S.placed.has(n)) removeNum(n);
   else{
-    if(S.placed.size>=25){ toast('Card full! Remove a number first.','err'); return; }
+    if(S.placed.size>=S.size**2){ toast('Card full! Remove a number first.','err'); return; }
     placeNum(n);
   }
 }
 function placeNum(n){
-  for(let r=0;r<5;r++) for(let c=0;c<5;c++){
+  for(let r=0;r<S.size;r++) for(let c=0;c<S.size;c++){
     if(S.myCard[r][c]===0){ S.myCard[r][c]=n; S.placed.add(n); renderSetup(); renderChips(); return; }
   }
 }
 function removeNum(n){
-  for(let r=0;r<5;r++) for(let c=0;c<5;c++){
+  for(let r=0;r<S.size;r++) for(let c=0;c<S.size;c++){
     if(S.myCard[r][c]===n){ S.myCard[r][c]=0; S.placed.delete(n); renderSetup(); renderChips(); return; }
   }
 }
 function autoFill(){
-  const nums=Array.from({length:25},(_,i)=>i+1).sort(()=>Math.random()-.5);
-  S.myCard=Array.from({length:5},(_,r)=>nums.slice(r*5,r*5+5));
+  const n=S.size;
+  const nums=Array.from({length:n*n},(_,i)=>i+1);
+  for(let i=nums.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [nums[i],nums[j]]=[nums[j],nums[i]]; }
+  S.myCard=Array.from({length:n},(_,r)=>nums.slice(r*n,r*n+n));
   S.placed=new Set(nums); renderSetup(); renderChips();
 }
 function clearCard(){
-  S.myCard=mk5x5(); S.placed=new Set(); renderSetup(); renderChips();
+  S.myCard=mkCard(S.size); S.placed=new Set(); renderSetup(); renderChips();
 }
 function submitCard(){
-  if(S.placed.size<25) return;
+  if(S.placed.size<S.size**2) return;
   socket.emit('submit_card',{card:S.myCard}); // screen switches when the server confirms via 'resume'
 }
 function callNum(n){
@@ -867,10 +1031,14 @@ function callNum(n){
 socket.on('resume', st=>{
   if(!st.inRoom){
     if(S.phase!=='lobby'){ toast('Session ended. Back to lobby.','err'); resetLocal(); }
+    else joinInvite();
     return;
   }
   const prev = S.phase;
+  invite = ''; // already seated, so the link has nothing left to do
   S.solo = st.solo; S.mySeat = st.mySeat; S.players = st.players;
+  applyBoard(st.size, st.winLines);
+  if(st.phase!=='gameover') stopCelebration();
 
   if(st.phase==='waiting'){
     renderRoomLobby(st); show('creating');
@@ -882,7 +1050,8 @@ socket.on('resume', st=>{
       show('waiting');
     } else {
       if(prev!=='setup'){
-        S.myCard=mk5x5(); S.placed=new Set();
+        S.myCard=mkCard(S.size); S.placed=new Set();
+        document.getElementById('setup-sub').textContent = `Place all ${S.size**2} numbers secretly — other players can't see your layout`;
         renderLetters('setup-letters'); renderSetup(); renderChips();
         show('setup');
         if(prev==='gameover') toast('Rematch! Build your new card.');
@@ -897,7 +1066,7 @@ socket.on('resume', st=>{
     S.myLines=st.myLines; S.turnSeat=st.turnSeat;
     renderLetters('my-play-letters'); renderLetters('draw-letters');
     renderPlaying(); show('playing');
-    if(prev!=='playing') toast(st.solo ? '✦ Game started! Click a number on the draw board.' : (st.turnSeat===st.mySeat ? '✦ Game started — you go first!' : `✦ Game started — Player ${st.turnSeat} goes first.`));
+    if(prev!=='playing') toast(st.solo ? '✦ Game started! Click a number on the draw board.' : (st.turnSeat===st.mySeat ? '✦ Game started — you go first!' : `✦ Game started — ${nameOf(st.turnSeat)} goes first.`));
   }
   else if(st.phase==='gameover'){
     if(prev!=='gameover') renderGameOver(st);
@@ -908,7 +1077,7 @@ socket.on('resume', st=>{
 
 socket.on('number_called', ({num, called, myLines, opps, turnSeat})=>{
   S.called=new Set(called); S.lastNum=num; S.myLines=myLines; S.turnSeat=turnSeat;
-  S.opps = opps.map(o=>({ ...o, label:`Player ${o.seat}` }));
+  S.opps = opps.map(o=>({ ...o, label:nameOf(o.seat) }));
   renderPlaying();
   toast(turnSeat===S.mySeat && !S.solo ? `Number ${num} called — your turn!` : `Number ${num} called!`);
 });
@@ -937,15 +1106,70 @@ socket.on('error', ({msg})=>{
 });
 
 /* ── Lobby wiring ──────────────────────────────────────────────── */
-document.getElementById('btn-create').onclick = ()=> socket.emit('create_room',{solo:false});
-document.getElementById('btn-solo').onclick   = ()=> socket.emit('create_room',{solo:true});
-document.getElementById('btn-start').onclick  = ()=> socket.emit('start_game');
-document.getElementById('btn-copy').onclick   = ()=>{
-  const code = document.getElementById('display-code').textContent;
-  const done = ()=> toast('Room code copied!');
-  if(navigator.clipboard) navigator.clipboard.writeText(code).then(done, ()=>toast(code,'info'));
-  else toast(code,'info');
+// Room code from an invite link (?room=XXXXXX); used once, then dropped from the address bar
+let invite = (new URLSearchParams(location.search).get('room')||'').replace(/[^A-Za-z0-9]/g,'').toUpperCase().slice(0,6);
+if(location.search) history.replaceState(null,'',location.pathname);
+// Returning players (saved name) join straight away; new players just add a name and tap Join
+function joinInvite(){
+  if(invite.length!==6) return;
+  joinInput.value = invite; joinBtn.disabled = false; invite = '';
+  if(nameInput.value.trim()) joinBtn.click();
+  else { nameInput.focus(); toast('Invite received! Enter your name, then tap Join Room.','info',6000); }
+}
+const nameInput = document.getElementById('player-name');
+const selSize = document.getElementById('sel-size');
+const selLines = document.getElementById('sel-lines');
+const customSize = document.getElementById('custom-size');
+
+function saveName(v){ try{ localStorage.setItem('bingo_name', v); }catch(e){} }
+try{ nameInput.value = localStorage.getItem('bingo_name') || ''; }catch(e){}
+nameInput.addEventListener('input', ()=> saveName(nameInput.value));
+
+// Returns the chosen board size, or null if the custom value is out of range
+function chosenSize(){
+  const v = Number(selSize.value==='custom' ? customSize.value : selSize.value);
+  return Number.isInteger(v) && v>=MIN_SIZE && v<=MAX_SIZE ? v : null;
+}
+function fillLineOptions(){
+  const size = chosenSize();
+  if(!size) return;
+  const max = size*2+2;
+  const cur = Number(selLines.value) || DEFAULT_WIN_LINES;
+  selLines.innerHTML = Array.from({length:max},(_,i)=>`<option value="${i+1}">${i+1}${i+1===DEFAULT_WIN_LINES?' (default)':''}</option>`).join('');
+  selLines.value = cur<=max ? cur : DEFAULT_WIN_LINES;
+}
+selSize.onchange = ()=>{
+  document.getElementById('custom-field').style.display = selSize.value==='custom' ? '' : 'none';
+  fillLineOptions();
 };
+customSize.addEventListener('input', fillLineOptions);
+fillLineOptions();
+
+function createRoom(solo){
+  const size = chosenSize();
+  if(!size){ toast(`Board size must be ${MIN_SIZE}–${MAX_SIZE}.`,'err'); return; }
+  socket.emit('create_room',{ solo, name:nameInput.value, size, winLines:Number(selLines.value) });
+}
+document.getElementById('btn-create').onclick = ()=> createRoom(false);
+document.getElementById('btn-solo').onclick   = ()=> createRoom(true);
+
+const roomName = document.getElementById('room-name');
+document.getElementById('btn-rename').onclick = ()=>{
+  const v = roomName.value.trim();
+  if(!v) return;
+  nameInput.value = v; saveName(v);
+  socket.emit('set_name',{name:v});
+  toast('Name updated!');
+};
+roomName.addEventListener('keydown', e=>{ if(e.key==='Enter') document.getElementById('btn-rename').click(); });
+document.getElementById('btn-start').onclick  = ()=> socket.emit('start_game');
+function copyText(text, msg){
+  if(navigator.clipboard) navigator.clipboard.writeText(text).then(()=>toast(msg), ()=>toast(text,'info',8000));
+  else toast(text,'info',8000);
+}
+const shownCode = ()=> document.getElementById('display-code').textContent;
+document.getElementById('btn-copy').onclick = ()=> copyText(shownCode(), 'Room code copied!');
+document.getElementById('btn-link').onclick = ()=> copyText(inviteLink(shownCode()), 'Invite link copied!');
 
 const joinInput = document.getElementById('join-code');
 const joinBtn   = document.getElementById('btn-join');
@@ -959,11 +1183,12 @@ joinInput.addEventListener('keydown', e=>{
 });
 joinBtn.onclick = ()=>{
   const c=joinInput.value.trim();
-  if(c.length>=6) socket.emit('join_room',{code:c});
+  if(c.length>=6) socket.emit('join_room',{code:c, name:nameInput.value});
 };
 
 // Local reset only (server already closed / doesn't know about the room)
 function resetLocal(){
+  stopCelebration();
   S = freshState();
   joinInput.value=''; joinBtn.disabled=true;
   show('lobby');

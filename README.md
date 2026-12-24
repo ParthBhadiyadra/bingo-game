@@ -1,6 +1,6 @@
 # 🎯 Bingo Multiplayer — Node.js + Socket.io
 
-A real-time two-player Bingo game with full server-side state management.
+A real-time Bingo game for 2–6 players (or solo) with full server-side state management.
 
 ---
 
@@ -111,12 +111,13 @@ server {
 
 ## 🎮 How to Play
 
-1. **Player 1** opens the app → clicks **Create Room** → gets a 6-character code
-2. **Player 2** opens the same URL → enters the code → clicks **Join Room**
-3. Both players arrange numbers **1–25** on their secret 5×5 card (or use Auto Fill)
-4. Both click **Ready to Play**
-5. Either player can click any number on the **center Draw Board** — it's marked on both cards
-6. First to complete **5 in a row** (horizontal, vertical, or diagonal) wins!
+1. Enter your name, pick the **board size** (5×5 to 8×8, or custom 3–10) and **lines to win** (default 5, up to 2×size+2)
+2. Click **Create Room** → share the invite link, QR code or 6-character code
+3. Friends open the link or scan the QR (or enter the code and click **Join Room**), up to 6 players
+4. Host clicks **Start Game**; everyone arranges numbers **1–N²** on their secret N×N card (or uses Auto Fill)
+5. Players take turns calling numbers on the **Draw Board** — each call is marked on every card
+6. First to complete the chosen number of lines (rows, columns or diagonals) wins
+7. The scoreboard counts wins across rematches while players stay in the room
 
 ---
 
@@ -130,10 +131,11 @@ server {
 ### Socket Events (Client → Server)
 | Event | Payload | Description |
 |-------|---------|-------------|
-| `create_room` | — | Create a new room, get a code |
-| `join_room` | `{ code }` | Join an existing room |
-| `submit_card` | `{ card }` | Submit your 5×5 number arrangement |
-| `call_number` | `{ num }` | Call a number (1–25) on the draw board |
+| `create_room` | `{ solo, name, size, winLines }` | Create a new room, get a code |
+| `join_room` | `{ code, name }` | Join an existing room |
+| `set_name` | `{ name }` | Rename yourself while in the waiting room |
+| `submit_card` | `{ card }` | Submit your N×N number arrangement |
+| `call_number` | `{ num }` | Call a number (1–N²) on the draw board |
 
 ### Socket Events (Server → Client)
 | Event | Payload | Description |
